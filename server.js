@@ -11,7 +11,13 @@ app.use(cors());
 app.use(express.json());
 
 // Connect MongoDB
-connectDB();
+connectDB()
+    .then(() => {
+        console.log("Database connection completed");
+    })
+    .catch((error) => {
+        console.error("Database connection error:", error);
+    });
 
 // Routes
 app.use("/api/auth", require("./routes/authRoutes"));
