@@ -1,14 +1,25 @@
 
-const mongoose = require("mongoose");
+require("dotenv").config();
 
-const connectDB = async () => {
-    try {
-        await mongoose.connect(process.env.MONGO_URI);
-        console.log("MongoDB connected successfully");
-    } catch (error) {
-        console.error("MongoDB connection failed:", error.message);
-        process.exit(1);
-    }
-};
+const express = require("express");
+const cors = require("cors");
+const connectDB = require("./config/db");
 
-module.exports = connectDB;
+const app = express();
+
+app.use(cors());
+app.use(express.json());
+
+app.use("/api/auth", require("./routes/authRoutes"));
+app.use("/api/medicines", require("./routes/medicineRoutes"));
+
+app.get("/", (req, res) => {
+    res.send("Medicine Reminder API is running successfully");
+});
+
+const PORT = process.env.PORT || 5000;
+
+app.listen(PORT, async () => {
+    console.log(`Server running on port ${PORT}`);
+    await connectDB();
+});
