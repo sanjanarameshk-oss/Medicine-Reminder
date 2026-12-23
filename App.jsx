@@ -1,71 +1,222 @@
-
-import { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import "./index.css";
 
 function App() {
+  const [medicines, setMedicines] = useState(() => {
+    return JSON.parse(localStorage.getItem("medicines")) || [];
+  });
+
   const [name, setName] = useState("");
+  const [dosage, setDosage] = useState("");
+  const [date, setDate] = useState("");
   const [time, setTime] = useState("");
-  const [medicines, setMedicines] = useState([]);
 
-  const addMedicine = (e) => {
-    e.preventDefault();
+  const alarmRef = useRef(null);
+  const notifiedRef = useRef(new Set());
 
-    setMedicines([
-      ...medicines,
-      { name, time }
-    ]);
+  useEffect(() => {
+    localStorage.setItem("medicines", JSON.stringify(medicines));
+  }, [medicines]);
 
-    setName("");
-    setTime("");
+  // Play alarm sound
+  const playAlarm = () => {
+    try {
+      const audioContext = new (
+        window.AudioContext || window.webkitAudioContext
+      )();
+
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+
+      oscillator.connect(gain);
+      gain.connect(audioContext.destination);
+
+      oscillator.frequency.value = 800;
+      gain.gain.value = 0.3;
+
+      oscillator.start();
+
+      alarmRef.current = { oscillator, audioContext };
+    } catch (error) {
+      console.log("Alarm could not play", error);
+    }
   };
 
-  const deleteMedicine = (index) => {
-    setMedicines(
-      medicines.filter((_, i) => i !== index)
+  // Stop alarm
+  const stopAlarm = () => {
+    if (alarmRef.current) {
+      alarmRef.current.oscillator.stop();
+      alarmRef.current.audioContext.close();
+      alarmRef.current = null;
+    }
+  };
+
+  // Check medicine reminder time
+  useEffect(() => {
+    const checkReminder = () => {
+      const now = new Date();
+      const currentDate = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, "0"),
+        String(now.getDate()).padStart(2, "0")
+      ].join("-");
+
+      const currentTime = [
+        String(now.getHours()).padStart(2, "0"),
+        String(now.getMinutes()).padStart(2, "0")
+      ].join(":");
+
+      medicines.forEach((medicine) => {
+        const key = `${medicine.id}-${currentDate}`;
+
+        if (
+          medicine.date === currentDate &&
+          medicine.time === currentTime &&
+          !notifiedRef.current.has(key)
+        ) {
+          notifiedRef.current.add(key);
+
+          if ("Notification" in window &&
+              Notification.permission === "granted") {
+            new Notification("💊 Medicine Reminder", {
+              body: `Time to take ${medicine.name} - ${medicine.dosage}`,
+              icon: "/favicon.ico"
+            });
+          }
+
+          playAlarm();
+        }
+      });
+    };
+
+    const interval = setInterval(checkReminder, 1000);
+
+    return () => clearInterval(interval);
+  }, [medicines]);
+
+  // Add medicine
+  const addMedicine = async (e) => {
+    e.preventDefault();
+
+    if (!name || !dosage || !date || !time) {
+      alert("Please fill all fields");
+      return;
+    }
+
+    if (new Date(`${date}T${time}:00`) < new Date()) {
+      alert("Please select a future date and time");
+      return;
+    }
+
+    if ("Notification" in window &&
+        Notification.permission === "default") {
+      await Notification.requestPermission();
+    }
+
+    const newMedicine = {
+      id: Date.now(),
+      name,
+      dosage,
+      date,
+      time
+    };
+
+    setMedicines((previous) => [...previous, newMedicine]);
+
+    setName("");
+    setDosage("");
+    setDate("");
+    setTime("");
+
+    alert("Medicine reminder added successfully!");
+  };
+
+  // Delete medicine
+  const deleteMedicine = (id) => {
+    setMedicines((previous) =>
+      previous.filter((medicine) => medicine.id !== id)
     );
   };
 
   return (
-    <div className="container">
-      <h1>💊 Medicine Reminder</h1>
-      <p>Never forget your medicines!</p>
+    <div className="app">
+      <header>
+        <h1>💊 Medicine Reminder</h1>
+        <p>Never forget to take your medicines on time!</p>
+      </header>
 
-      <form onSubmit={addMedicine}>
-        <input
-          type="text"
-          placeholder="Enter Medicine Name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-        />
+      <div className="container">
+        <div className="form-box">
+          <h2>Add New Medicine</h2>
 
-        <input
-          type="time"
-          value={time}
-          onChange={(e) => setTime(e.target.value)}
-          required
-        />
+          <form onSubmit={addMedicine}>
+            <label>Medicine Name</label>
+            <input
+              type="text"
+              placeholder="Enter medicine name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
 
-        <button type="submit">Add Medicine</button>
-      </form>
+            <label>Dosage</label>
+            <input
+              type="text"
+              placeholder="Example: 1 tablet"
+              value={dosage}
+              onChange={(e) => setDosage(e.target.value)}
+            />
 
-      <h2>My Medicines</h2>
+            <label>Reminder Date</label>
+            <input
+              type="date"
+              value={date}
+              min={new Date().toLocaleDateString("en-CA")}
+              onChange={(e) => setDate(e.target.value)}
+            />
 
-      {medicines.length === 0 && (
-        <p>No medicines added yet.</p>
-      )}
+            <label>Reminder Time</label>
+            <input
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+            />
 
-      {medicines.map((medicine, index) => (
-        <div className="medicine" key={index}>
-          <span>
-            {medicine.name} - {medicine.time}
-          </span>
-
-          <button onClick={() => deleteMedicine(index)}>
-            Delete
-          </button>
+            <button type="submit">Add Reminder</button>
+          </form>
         </div>
-      ))}
+
+        <div className="medicine-box">
+          <h2>My Medicine Reminders</h2>
+
+          {medicines.length === 0 ? (
+            <p className="empty">No medicines added yet.</p>
+          ) : (
+            medicines.map((medicine) => (
+              <div className="medicine-card" key={medicine.id}>
+                <h3>💊 {medicine.name}</h3>
+                <p>Dosage: {medicine.dosage}</p>
+                <p>📅 Date: {medicine.date}</p>
+                <p>⏰ Time: {medicine.time}</p>
+
+                <button
+                  className="delete-btn"
+                  onClick={() => deleteMedicine(medicine.id)}
+                >
+                  Delete
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {alarmRef.current && (
+        <div className="alarm-popup">
+          <h2>🔔 Time to take your medicine!</h2>
+          <p>Your medicine reminder is due.</p>
+          <button onClick={stopAlarm}>Stop Alarm</button>
+        </div>
+      )}
     </div>
   );
 }
